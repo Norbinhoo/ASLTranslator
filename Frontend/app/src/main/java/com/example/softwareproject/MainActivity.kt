@@ -27,6 +27,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import android.graphics.BitmapFactory
+import androidx.compose.ui.platform.LocalContext
 
 // Change this URL to match your Python server.
 //private const val SERVER_URL = "http://10.0.2.2:5000/predict"
@@ -54,6 +56,30 @@ fun ImageTextScreen() {
     var isLoading by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val bitmap = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it)
+                        }
+                    } ?: throw Exception("Could not load the selected image.")
+
+                    photo = bitmap
+                    responseText = ""
+                    errorText = ""
+                } catch (e: Exception) {
+                    errorText = e.message ?: "Could not load the selected image."
+                }
+            }
+        }
+    }
 
     // Launches the device's existing camera app.
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -83,13 +109,13 @@ fun ImageTextScreen() {
         if (photo != null) {
             Image(
                 bitmap = photo!!.asImageBitmap(),
-                contentDescription = "Captured photo",
+                contentDescription = "Selected or captured photo",
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(280.dp)
             )
         } else {
-            Text("Take a picture to get started.")
+            Text("Take a picture or choose one from your gallery.")
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -100,6 +126,18 @@ fun ImageTextScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Take Picture")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = {
+                galleryLauncher.launch("image/*")
+            },
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Choose from Gallery")
         }
 
         Spacer(modifier = Modifier.height(12.dp))
