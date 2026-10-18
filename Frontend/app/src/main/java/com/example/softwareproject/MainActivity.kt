@@ -29,7 +29,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 // Change this URL to match your Python server.
-private const val SERVER_URL = "http://10.0.2.2:5000/predict"
+//private const val SERVER_URL = "http://10.0.2.2:5000/predict"
+private const val SERVER_URL = "http://192.168.1.6:5000/predict"
 
 private val httpClient = OkHttpClient()
 
