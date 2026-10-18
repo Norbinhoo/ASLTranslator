@@ -1,12 +1,15 @@
+import sys
+import os
+
 ##Hozzáadjuk a 'lib' mappát a Python keresési útvonalához
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(file), 'lib')))
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'lib')))
 
 from flask import Flask, request, jsonify
 import cv2
 import numpy as np
 import mediapipe as mp
 
-app = Flask(name)
+app = Flask(__name__)
 
 ##Közvetlen elérés a MediaPipe Hands osztályához
 mp_hands = mp.solutions.hands
@@ -46,5 +49,5 @@ def predict_sign():
         'hand_detected': hand_detected
     })
 
-if name == 'main':
+if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
