@@ -3,6 +3,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fastapi import FastAPI, HTTPException, Response, UploadFile, File
+
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
@@ -84,6 +86,20 @@ def signwriting_to_spoken_text(request: TranslationRequest, response: Response):
     output_texts = translate_to_text(sw_to_text_translator, tokenized_texts, log_timing=True)
 
     return {"input": request.texts, "output": output_texts}
+
+
+@app.post("/predict")
+async def predict(image: UploadFile = File(...)):
+    image_bytes = await image.read()
+
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Empty image")
+
+    # TODO: Pass image_bytes to your image recognition model.
+    # Replace this placeholder with the model's prediction.
+    predicted_word = "example"
+
+    return {"prediction": predicted_word}
 
 
 if __name__ == "__main__":
