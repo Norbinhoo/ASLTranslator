@@ -29,7 +29,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 // Change this URL to match your Python server.
-private const val SERVER_URL = "http://10.0.2.2:8000/predict"
+private const val SERVER_URL = "http://10.0.2.2:5000/predict"
 
 private val httpClient = OkHttpClient()
 
@@ -198,7 +198,7 @@ private fun uploadImage(bitmap: Bitmap): String {
         }
 
         try {
-            JSONObject(body).getString("text")
+            JSONObject(body).getString("prediction")
         } catch (e: Exception) {
             throw Exception("Invalid server response: $e")
         }
