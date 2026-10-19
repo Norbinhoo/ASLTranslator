@@ -59,19 +59,27 @@ def predict_sign():
     # Detektálás
     detection_result = detector.detect(mp_image)
 
+    landmarks_data = []
     if detection_result.hand_landmarks:
+        # detection_result.hand_landmarks egy listát ad vissza minden egyes érzékelt kézre
+        for hand_landmarks in detection_result.hand_landmarks:
+            # Mind a 21 pont x, y, z koordinátájának kigyűjtése
+            single_hand = [{'x': lm.x, 'y': lm.y, 'z': lm.z} for lm in hand_landmarks]
+            landmarks_data.append(single_hand)
+
         num_hands = len(detection_result.hand_landmarks)
-        result_text = f"{num_hands} kéz érzékelve a szerveren!"
+        result_text = f"{num_hands} kéz koordinátái kinyerve!"
         hand_detected = True
     else:
         result_text = "Nem látszódik kéz"
         hand_detected = False
 
-    # A válasz JSON séma VÁLTOZATLAN — a frontendet nem kell módosítani!
+    # Visszatérő JSON a koordinátákkal együtt
     return jsonify({
         'status': 'success',
         'prediction': result_text,
-        'hand_detected': hand_detected
+        'hand_detected': hand_detected,
+        'landmarks': landmarks_data  # <--- Itt utaznak a 21 kulcspont koordinátái
     })
 
 

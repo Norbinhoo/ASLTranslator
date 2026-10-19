@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 
 // Change this URL to match your Python server.
 //private const val SERVER_URL = "http://10.0.2.2:5000/predict"
-private const val SERVER_URL = "http://192.168.1.6:5000/predict"
+private const val SERVER_URL = "http://10.0.37.181:5000/predict"
 
 private val httpClient = OkHttpClient()
 
@@ -237,7 +237,18 @@ private fun uploadImage(bitmap: Bitmap): String {
         }
 
         try {
-            JSONObject(body).getString("prediction")
+            val jsonObject = JSONObject(body)
+            val prediction = jsonObject.getString("prediction")
+            val handDetected = jsonObject.getBoolean("hand_detected")
+
+            // Ha szeretnéd a koordinátákat is loggolni az Android Studio Logcat ablakában:
+            if (handDetected && jsonObject.has("landmarks")) {
+                val landmarks = jsonObject.getJSONArray("landmarks")
+                // Itt van a kéz/kezek 21 pontja, ha később ki akarod rajzolni vagy felhasználni
+            }
+
+            // Vissadjuk a prediction szöveget, hogy kiírja a képernyőre
+            prediction
         } catch (e: Exception) {
             throw Exception("Invalid server response: $e")
         }
