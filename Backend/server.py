@@ -5,8 +5,6 @@ os.environ["OMP_NUM_THREADS"] = "1"
 # Ez a beállítás megakadályozza az OpenBLAS NUMA-memóriakezelési kísérleteit, ami szintén okozhat hibát.
 os.environ["OPENBLAS_NUMA_AFFINITY"] = "0"
 
-
-
 # Hozzáadjuk a 'lib' mappát a Python keresési útvonalához
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'lib')))
 
@@ -32,12 +30,14 @@ if not os.path.exists(MODEL_PATH):
 base_options = python.BaseOptions(model_asset_path=MODEL_PATH)
 options = vision.HandLandmarkerOptions(
     base_options=base_options,
-    num_hands=2,                          # legacy: max_num_hands
+    num_hands=2,
     min_hand_detection_confidence=0.5,
     min_tracking_confidence=0.5,
     running_mode=vision.RunningMode.IMAGE  # kép alapú feldolgozás
 )
 detector = vision.HandLandmarker.create_from_options(options)
+
+print("Szerver sikeresen elindult az 5000-as porton", flush=True)
 
 def classify_hand_gesture(hand_landmarks):
     """

@@ -34,6 +34,10 @@ Open PowerShell and navigate to the backend directory:
 
 Build the Docker image and start the backend:
 
+    docker compose up --build
+
+Build and start in detached mode:
+
     docker compose up -d --build
 
 ### Check Container Status
