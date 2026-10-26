@@ -17,7 +17,7 @@ The backend project:
 
     backend/
     ├── Dockerfile
-    ├── docker-compose.yml
+    ├── compose.yaml
     ├── requirements.txt
     └── server.py
 
