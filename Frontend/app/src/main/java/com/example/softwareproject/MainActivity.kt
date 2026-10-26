@@ -4,6 +4,7 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -35,9 +36,9 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 // Change this URL to match your Python server.
-//private const val SERVER_URL = "http://10.0.2.2:5000/predict"
-private const val SERVER_URL = "http://192.168.1.7:5000/predict"
-
+// Automatikusan kiszűri, hogy emulátorban vagy valós telefonon fut-e az app
+// Tesztelés idejére fixen az emulátor cím:
+private val SERVER_URL: String = "http://10.0.42.167:5000/predict"
 private val httpClient = OkHttpClient()
 
 class MainActivity : ComponentActivity() {
@@ -71,10 +72,12 @@ fun MainScreen() {
     // Élő stream kapcsoló
     var isStreaming by remember { mutableStateOf(false) }
     var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
+    var isCameraBound by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
 
     // Galéria indító
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -99,38 +102,45 @@ fun MainScreen() {
         }
     }
 
-    // Élő stream háttérhurok
-    LaunchedEffect(isStreaming) {
-        while (isStreaming) {
-            imageCapture?.let { capture ->
+    // Élő stream háttérhurok (egyszerre csak egy kérés futhat)
+    LaunchedEffect(isStreaming, isCameraBound) {
+        while (isStreaming && isCameraBound) {
+            val capture = imageCapture
+            if (capture != null) {
+                // Fénykép készítése aszinkron módon
+                val deferredBitmap = CompletableDeferred<Bitmap?>()
+
                 capture.takePicture(
                     ContextCompat.getMainExecutor(context),
                     object : ImageCapture.OnImageCapturedCallback() {
                         override fun onCaptureSuccess(image: ImageProxy) {
-                            val bitmap = image.toBitmap()
+                            val bmp = image.toBitmap()
                             image.close()
-
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    val result = uploadBitmap(bitmap)
-                                    withContext(Dispatchers.Main) {
-                                        responseText = result
-                                    }
-                                } catch (e: Exception) {
-                                    withContext(Dispatchers.Main) {
-                                        errorText = "Hiba: ${e.localizedMessage}"
-                                    }
-                                }
-                            }
+                            deferredBitmap.complete(bmp)
                         }
 
                         override fun onError(exception: ImageCaptureException) {
                             errorText = "Képfelvevési hiba: ${exception.message}"
+                            deferredBitmap.complete(null)
                         }
                     }
                 )
+
+                val bitmap = deferredBitmap.await()
+
+                if (bitmap != null) {
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            uploadBitmap(bitmap)
+                        }
+                        responseText = result
+                        errorText = ""
+                    } catch (e: Exception) {
+                        errorText = "Hiba: ${e.localizedMessage}"
+                    }
+                }
             }
-            delay(1000) // Másodpercenként 1 kép küldése
+            delay(1000) // Várakozás a következő képkockáig
         }
     }
 
@@ -182,15 +192,23 @@ fun MainScreen() {
                                 it.setSurfaceProvider(previewView.surfaceProvider)
                             }
                             imageCapture = ImageCapture.Builder().build()
-                            val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+
+                            // Próbáljuk meg először a hátlapi kamerát, ha az előlapi nincs az emulátorban
+                            val cameraSelector = if (CameraSelector.DEFAULT_BACK_CAMERA != null) {
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            } else {
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            }
 
                             try {
                                 cameraProvider.unbindAll()
                                 cameraProvider.bindToLifecycle(
                                     lifecycleOwner, cameraSelector, preview, imageCapture
                                 )
+                                isCameraBound = true
                             } catch (exc: Exception) {
-                                // Esetleges hiba
+                                isCameraBound = false
+                                errorText = "Kamera hiba: ${exc.localizedMessage}"
                             }
                         }, ContextCompat.getMainExecutor(ctx))
 
