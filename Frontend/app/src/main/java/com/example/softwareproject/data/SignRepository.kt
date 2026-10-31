@@ -1,0 +1,49 @@
+package com.example.softwareproject.data
+
+import android.graphics.Bitmap
+import com.example.softwareproject.utils.NetworkConstants
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
+
+object SignRepository {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun sendFrame(bitmap: Bitmap): String {
+        return withContext(Dispatchers.IO) {
+            val output = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
+            val imageBytes = output.toByteArray()
+
+            val body = imageBytes.toRequestBody("image/jpeg".toMediaType())
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("image", "frame.jpg", body)
+                .build()
+
+            val request = Request.Builder()
+                .url("${NetworkConstants.BASE_URL}/predict")
+                .post(multipart)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val responseBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw Exception("Szerver hiba [${response.code}]: $responseBody")
+                }
+                val json = JSONObject(responseBody)
+                json.getString("prediction")
+            }
+        }
+    }
+}
