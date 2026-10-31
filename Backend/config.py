@@ -16,7 +16,8 @@ class Config:
 
     # --- Modell ---
     MODEL_FILENAME = "hand_landmarker.task"
-    MODEL_PATH = os.path.join(BASE_DIR, MODEL_FILENAME)
+    MODEL_PATH = "gesture_model.pkl"
+    TASK_PATH = "hand_landmarker.task"
     MODEL_DOWNLOAD_URL = (
         "https://storage.googleapis.com/mediapipe-models/"
         "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"

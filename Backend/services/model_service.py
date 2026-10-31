@@ -1,142 +1,109 @@
-import os
-
-# --- Fontos: MÉG a numpy / mediapipe import ELŐTT állítjuk be ---
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("OPENBLAS_NUMA_AFFINITY", "0")
-
-import logging
-import threading
-
 import cv2
 import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
+import joblib
+import logging
+import os
 
 logger = logging.getLogger(__name__)
 
 
-# --- Saját kivétel hierarchia (a route-ok ez alapján döntenek HTTP kódról) ---
 class ServiceError(Exception):
-    """Általános szolgáltatás-hiba (500)."""
+    """Általános szerver-/szolgáltatásbeli hiba."""
+    pass
 
 
-class ValidationError(ServiceError):
-    """Kliens-oldali (input) hiba (400)."""
-
-
-class DetectionError(ServiceError):
-    """Modell / feldolgozási hiba (500)."""
+class ValidationError(Exception):
+    """A kliens által küldött adatok hibája (pl. hibás kép)."""
+    pass
 
 
 class HandLandmarkerService:
-    """A MediaPipe HandLandmarker életciklusát és a gesztus-logikát fogja össze."""
-
     def __init__(self, config):
         self.config = config
-        self._detector = None
-        # A MediaPipe Tasks detector nem feltétlen thread-safe,
-        # ezért sorosítjuk a hívásokat.
-        self._lock = threading.Lock()
+        self.detector = None
+        self.classifier_model = None
 
-    # ------------------------------------------------------------------ #
-    # Lifecycle
-    # ------------------------------------------------------------------ #
-    def init_detector(self) -> None:
-        model_path = self.config.MODEL_PATH
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(
-                f"Hiányzó modellfájl: {model_path}\n"
-                f"Töltsd le innen: {self.config.MODEL_DOWNLOAD_URL}"
-            )
+    def init_detector(self):
+        """Betölti a MediaPipe Task API-t és a saját gépi tanulási modellt (.pkl)."""
+        # Útvonalak kinyerése a Config-ból vagy alapértelmezett értékek használata
+        model_path = getattr(self.config, "MODEL_PATH", "gesture_model.pkl")
+        task_path = getattr(self.config, "TASK_PATH", "hand_landmarker.task")
 
-        base_options = python.BaseOptions(model_asset_path=model_path)
-        options = vision.HandLandmarkerOptions(
-            base_options=base_options,
-            num_hands=self.config.NUM_HANDS,
-            min_hand_detection_confidence=self.config.MIN_HAND_DETECTION_CONFIDENCE,
-            min_tracking_confidence=self.config.MIN_TRACKING_CONFIDENCE,
-            running_mode=vision.RunningMode.IMAGE,
-        )
-        self._detector = vision.HandLandmarker.create_from_options(options)
-        logger.info("HandLandmarker inicializálva (modell: %s)", model_path)
-
-    @property
-    def detector(self):
-        if self._detector is None:
-            raise DetectionError("A HandLandmarker nincs inicializálva.")
-        return self._detector
-
-    # ------------------------------------------------------------------ #
-    # Gesztus klasszifikáció
-    # ------------------------------------------------------------------ #
-    def classify_gesture(self, hand_landmarks) -> str:
-        wrist = hand_landmarks[0]
-        finger_tips = [8, 12, 16, 20]      # mutató, középső, gyűrűs, kisujj
-        finger_bases = [5, 9, 13, 17]
-        extended = 0
-        ratio = self.config.FINGER_EXTEND_RATIO
-
-        for tip_idx, base_idx in zip(finger_tips, finger_bases):
-            tip = hand_landmarks[tip_idx]
-            base = hand_landmarks[base_idx]
-            tip_to_wrist = ((tip.x - wrist.x) ** 2 + (tip.y - wrist.y) ** 2) ** 0.5
-            base_to_wrist = ((base.x - wrist.x) ** 2 + (base.y - wrist.y) ** 2) ** 0.5
-            if tip_to_wrist > base_to_wrist * ratio:
-                extended += 1
-
-        if extended == 0:
-            return "Jel: Zárt ököl (pl. 'A' vagy 'S')"
-        if extended >= 3:
-            return "Jel: Nyitott tenyér / Ujjak kinyújtva"
-        return f"Jel: Részben nyitott ({extended} ujj)"
-
-    # ------------------------------------------------------------------ #
-    # Teljes pipeline (kép bytes -> eredmény dict)
-    # ------------------------------------------------------------------ #
-    def process_image_bytes(self, image_bytes: bytes) -> dict:
-        if not image_bytes:
-            raise ValidationError("Üres képfájl.")
-
-        img_array = np.frombuffer(image_bytes, np.uint8)
-        frame = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-        if frame is None:
-            raise ValidationError("Érvénytelen vagy nem olvasható képfájl.")
-
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        # 1. MediaPipe Task API (HandLandmarker) betöltése
+        if not os.path.exists(task_path):
+            logger.error(f"A MediaPipe task fájl nem található: {task_path}")
+            raise FileNotFoundError(f"A task fájl nem található: {task_path}")
 
         try:
-            with self._lock:
-                result = self.detector.detect(mp_image)
-        except Exception as exc:
-            logger.exception("MediaPipe detektálási hiba")
-            raise DetectionError("Hiba a kéz detektálása közben.") from exc
+            base_options = python.BaseOptions(model_asset_path=task_path)
+            options = vision.HandLandmarkerOptions(
+                base_options=base_options,
+                num_hands=1,
+                running_mode=vision.RunningMode.IMAGE
+            )
+            self.detector = vision.HandLandmarker.create_from_options(options)
+            logger.info("MediaPipe HandLandmarker sikeresen betöltve!")
+        except Exception as e:
+            logger.error(f"Hiba a MediaPipe detektor betöltésekor: {e}")
+            raise
 
-        landmarks_data = []
-        prediction_text = "Nem látszódik kéz"
-        hand_detected = False
+        # 2. A saját betanított gépi tanulási modell betöltése (.pkl)
+        if not os.path.exists(model_path):
+            logger.error(f"A modell fájl nem található: {model_path}")
+            raise FileNotFoundError(f"A modell fájl nem található: {model_path}")
 
-        if result.hand_landmarks:
-            hand_detected = True
-            for hand in result.hand_landmarks:
-                landmarks_data.append(
-                    [{"x": lm.x, "y": lm.y, "z": lm.z} for lm in hand]
-                )
-            try:
-                prediction_text = self.classify_gesture(result.hand_landmarks[0])
-            except Exception:
-                logger.exception("Hiba a gesztus klasszifikáció során")
-                prediction_text = "Ismeretlen jel"
+        try:
+            self.classifier_model = joblib.load(model_path)
+            logger.info("Gesture ML modell (.pkl) sikeresen betöltve!")
+        except Exception as e:
+            logger.error(f"Nem sikerült betölteni a gesture modellt: {e}")
+            raise
 
-        logger.info(
-            "Predikció kész | hand_detected=%s | kezek=%d | eredmény=%r",
-            hand_detected, len(landmarks_data), prediction_text,
-        )
+    def process_image_bytes(self, image_bytes: bytes) -> dict:
+        """Feldolgozza a képbájtokat, futtatja a MediaPipe-ot és a ML modellt."""
+        if self.detector is None or self.classifier_model is None:
+            raise ServiceError("A modell vagy a MediaPipe detektor nem áll rendelkezésre a szerveren.")
 
-        return {
-            "prediction": prediction_text,
-            "hand_detected": hand_detected,
-            "landmarks": landmarks_data,
-        }
+        # Bájtok konvertálása OpenCV képpé
+        nparr = np.frombuffer(image_bytes, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+        if img is None:
+            raise ValidationError("Nem sikerült dekódolni a képet. Hibás vagy sérült fájl.")
+
+        # Kép előkészítése a MediaPipe-nak
+        image_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
+
+        # Detektálás futtatása
+        detection_result = self.detector.detect(mp_image)
+
+        if not detection_result.hand_landmarks:
+            return {"prediction": "Nem található kéz", "confidence": 0.0}
+
+        # Koordináták kinyerése az első felismert kézből (21 pont * 3 = 63 érték)
+        hand_landmarks = detection_result.hand_landmarks[0]
+        row = []
+        for lm in hand_landmarks:
+            row.extend([lm.x, lm.y, lm.z])
+
+        # Predikció futtatása a kinyert koordinátákon
+        try:
+            prediction = self.classifier_model.predict([row])
+            detected_label = prediction[0]
+            
+            # Konfidencia (bizonyosság) lekérése, ha a modell támogatja
+            confidence = 1.0
+            if hasattr(self.classifier_model, "predict_proba"):
+                probs = self.classifier_model.predict_proba([row])
+                confidence = float(np.max(probs))
+
+            logger.info(f"Felismerve: {detected_label} (Bizonyosság: {confidence:.2f})")
+            return {"prediction": detected_label, "confidence": confidence}
+            
+        except Exception as e:
+            logger.exception("Hiba történt a RandomForest predikció során")
+            raise ServiceError(f"Predikciós hiba: {str(e)}")
