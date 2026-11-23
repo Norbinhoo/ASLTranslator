@@ -55,6 +55,7 @@ fun MainScreen() {
     var isLoading by remember { mutableStateOf(false) }
 
     var isStreaming by remember { mutableStateOf(false) }
+    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
     var isCameraBound by remember { mutableStateOf(false) }
 
@@ -338,39 +339,43 @@ fun MainScreen() {
                     contentAlignment = Alignment.Center
                 ) {
                     if (isStreaming) {
-                        // Live Camera View
-                        AndroidView(
-                            factory = { ctx ->
-                                val previewView = PreviewView(ctx)
-                                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        // Live Camera View with camera switching support
+                        key(lensFacing) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    val previewView = PreviewView(ctx)
+                                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
-                                cameraProviderFuture.addListener({
-                                    val cameraProvider = cameraProviderFuture.get()
-                                    val preview = Preview.Builder().build().also {
-                                        it.setSurfaceProvider(previewView.surfaceProvider)
-                                    }
-                                    imageCapture = ImageCapture.Builder().build()
+                                    cameraProviderFuture.addListener({
+                                        val cameraProvider = cameraProviderFuture.get()
+                                        val preview = Preview.Builder().build().also {
+                                            it.setSurfaceProvider(previewView.surfaceProvider)
+                                        }
+                                        imageCapture = ImageCapture.Builder().build()
 
-                                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                                        val cameraSelector = CameraSelector.Builder()
+                                            .requireLensFacing(lensFacing)
+                                            .build()
 
-                                    try {
-                                        cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(
-                                            lifecycleOwner, cameraSelector, preview, imageCapture
-                                        )
-                                        isCameraBound = true
-                                    } catch (exc: Exception) {
-                                        isCameraBound = false
-                                        errorText = "Kamera hiba: ${exc.localizedMessage}"
-                                    }
-                                }, ContextCompat.getMainExecutor(ctx))
+                                        try {
+                                            cameraProvider.unbindAll()
+                                            cameraProvider.bindToLifecycle(
+                                                lifecycleOwner, cameraSelector, preview, imageCapture
+                                            )
+                                            isCameraBound = true
+                                        } catch (exc: Exception) {
+                                            isCameraBound = false
+                                            errorText = "Kamera hiba: ${exc.localizedMessage}"
+                                        }
+                                    }, ContextCompat.getMainExecutor(ctx))
 
-                                previewView
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                                    previewView
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
 
-                        // Live Badge Overlay
+                        // Live Badge Overlay (Top Left)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Black.copy(alpha = 0.65f),
@@ -390,12 +395,38 @@ fun MainScreen() {
                                         .background(CosmicError.copy(alpha = livePulseAlpha))
                                 )
                                 Text(
-                                    text = "ÉLŐ ADÁS",
+                                    text = if (lensFacing == CameraSelector.LENS_FACING_FRONT) "ÉLŐ (ELŐLAPI)" else "ÉLŐ (HÁTULSI)",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.sp
                                     ),
                                     color = Color.White
+                                )
+                            }
+                        }
+
+                        // Camera Switch Button Overlay (Top Right)
+                        Surface(
+                            onClick = {
+                                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                                    CameraSelector.LENS_FACING_FRONT
+                                } else {
+                                    CameraSelector.LENS_FACING_BACK
+                                }
+                            },
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(16.dp)
+                                .size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Cameraswitch,
+                                    contentDescription = "Kamera váltás",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -552,28 +583,62 @@ fun MainScreen() {
                     }
                 }
             } else {
-                Button(
-                    onClick = { isStreaming = false },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CosmicError
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.VideocamOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Élő Kamera Leállítása",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold
+                    OutlinedButton(
+                        onClick = {
+                            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                                CameraSelector.LENS_FACING_FRONT
+                            } else {
+                                CameraSelector.LENS_FACING_BACK
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = CosmicCyanSecondary
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.5.dp,
+                            color = CosmicCyanSecondary.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cameraswitch,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
-                    )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Váltás")
+                    }
+
+                    Button(
+                        onClick = { isStreaming = false },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CosmicError
+                        ),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VideocamOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Kamera Leállítása",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
                 }
             }
 
