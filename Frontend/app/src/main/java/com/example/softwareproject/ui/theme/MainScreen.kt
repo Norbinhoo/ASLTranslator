@@ -1,10 +1,6 @@
 package com.example.softwareproject.ui.theme
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -13,7 +9,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -49,49 +43,23 @@ import kotlin.time.Duration.Companion.milliseconds
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
-    var photo by remember { mutableStateOf<Bitmap?>(null) }
     var responseText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-
-    var isStreaming by remember { mutableStateOf(false) }
+    var isStreaming by remember { mutableStateOf(true) }
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
     var isCameraBound by remember { mutableStateOf(false) }
 
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val clipboardManager = LocalClipboardManager.current
-
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use {
-                            BitmapFactory.decodeStream(it)
-                        }
-                    } ?: throw Exception("Nem sikerült betölteni a képet.")
-
-                    photo = bitmap
-                    responseText = ""
-                    errorText = ""
-                } catch (e: Exception) {
-                    errorText = e.message ?: "Hiba a kép betöltésekor."
-                }
-            }
-        }
-    }
 
     // Live Streaming Loop
     LaunchedEffect(isStreaming, isCameraBound) {
         while (isStreaming && isCameraBound) {
             val capture = imageCapture
             if (capture != null) {
-                val deferredBitmap = CompletableDeferred<Bitmap?>()
+                val deferredBitmap = CompletableDeferred<android.graphics.Bitmap?>()
 
                 capture.takePicture(
                     ContextCompat.getMainExecutor(context),
@@ -171,7 +139,7 @@ fun MainScreen() {
                                 color = Color.White
                             )
                             Text(
-                                text = "AI Kézmozdulat Analízis",
+                                text = "Élő Kamera AI Analízis",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CosmicTextSecondary
                             )
@@ -183,13 +151,10 @@ fun MainScreen() {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isStreaming) CosmicError.copy(alpha = 0.2f)
-                        else if (isLoading) CosmicGoldTertiary.copy(alpha = 0.2f)
-                        else CosmicSuccess.copy(alpha = 0.15f),
+                        else CosmicDarkSurfaceVariant,
                         border = androidx.compose.foundation.BorderStroke(
                             width = 1.dp,
-                            color = if (isStreaming) CosmicError
-                            else if (isLoading) CosmicGoldTertiary
-                            else CosmicSuccess
+                            color = if (isStreaming) CosmicError else CosmicTextSecondary
                         ),
                         modifier = Modifier.padding(end = 12.dp)
                     ) {
@@ -202,16 +167,12 @@ fun MainScreen() {
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (isStreaming) CosmicError
-                                        else if (isLoading) CosmicGoldTertiary
-                                        else CosmicSuccess
-                                    )
+                                    .background(if (isStreaming) CosmicError else CosmicTextSecondary)
                             )
                             Text(
-                                text = if (isStreaming) "Élő" else if (isLoading) "Elemzés..." else "Kész",
+                                text = if (isStreaming) "Élő Kamera" else "Szüneteltetve",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isStreaming) CosmicError else if (isLoading) CosmicGoldTertiary else CosmicSuccess
+                                color = if (isStreaming) CosmicError else CosmicTextSecondary
                             )
                         }
                     }
@@ -231,89 +192,9 @@ fun MainScreen() {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Mode Selector Tabs (Galéria vs Élő Kamera)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = CosmicDarkSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp)
-                ) {
-                    // Tab 1: Galéria
-                    Surface(
-                        onClick = {
-                            if (isStreaming) isStreaming = false
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (!isStreaming) CosmicPurplePrimary else Color.Transparent,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = null,
-                                tint = if (!isStreaming) Color.White else CosmicTextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Galéria Kép",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (!isStreaming) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (!isStreaming) Color.White else CosmicTextSecondary
-                            )
-                        }
-                    }
+            Spacer(modifier = Modifier.height(8.dp))
 
-                    // Tab 2: Élő Kamera
-                    Surface(
-                        onClick = {
-                            if (!isStreaming) {
-                                photo = null
-                                isStreaming = true
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isStreaming) CosmicError else Color.Transparent,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isStreaming) Icons.Default.Videocam else Icons.Default.VideocamOff,
-                                contentDescription = null,
-                                tint = if (isStreaming) Color.White else CosmicTextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Élő Kamera",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (isStreaming) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (isStreaming) Color.White else CosmicTextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Main Viewport Container (Camera or Image Viewport)
+            // Main Camera Viewport Container
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
@@ -322,7 +203,7 @@ fun MainScreen() {
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(340.dp)
+                    .height(380.dp)
                     .border(
                         width = 1.dp,
                         brush = Brush.linearGradient(
@@ -431,76 +312,32 @@ fun MainScreen() {
                             }
                         }
                     } else {
-                        // Gallery / Static Image View
-                        if (photo != null) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Image(
-                                    bitmap = photo!!.asImageBitmap(),
-                                    contentDescription = "Kiválasztott fotó",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                Surface(
-                                    onClick = { photo = null },
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.6f),
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(12.dp)
-                                        .size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Kép törlése",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            // Empty State Dropzone
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clickable { galleryLauncher.launch("image/*") }
-                                    .padding(24.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = CosmicPurplePrimary.copy(alpha = 0.15f),
-                                    modifier = Modifier.size(72.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.AddAPhoto,
-                                            contentDescription = null,
-                                            tint = CosmicCyanSecondary,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = "Koppints a kép kiválasztásához",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Válassz egy kézmozdulat fotót a galériádból",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = CosmicTextSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                        // Paused State
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VideocamOff,
+                                contentDescription = null,
+                                tint = CosmicTextSecondary,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Kamera szüneteltetve",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Koppints az alábbi gombra a folytatáshoz",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CosmicTextSecondary
+                            )
                         }
                     }
                 }
@@ -508,143 +345,69 @@ fun MainScreen() {
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Action Buttons Section
-            if (!isStreaming) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { galleryLauncher.launch("image/*") },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = CosmicCyanSecondary
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(
-                            width = 1.5.dp,
-                            color = CosmicCyanSecondary.copy(alpha = 0.6f)
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Kép Tallózása")
-                    }
-
-                    Button(
-                        onClick = {
-                            val bitmap = photo ?: return@Button
-                            isLoading = true
-                            responseText = ""
-                            errorText = ""
-
-                            scope.launch {
-                                try {
-                                    responseText = SignRepository.sendFrame(bitmap)
-                                } catch (e: Exception) {
-                                    errorText = e.message ?: "Váratlan hiba történt."
-                                } finally {
-                                    isLoading = false
-                                }
-                            }
-                        },
-                        enabled = (photo != null) && !isLoading,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CosmicPurplePrimary,
-                            disabledContainerColor = CosmicDarkSurfaceVariant
-                        ),
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .height(52.dp)
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
+            // Action Buttons (Switch Camera & Start/Pause Stream)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                            CameraSelector.LENS_FACING_FRONT
                         } else {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Elemzés", fontWeight = FontWeight.Bold)
+                            CameraSelector.LENS_FACING_BACK
                         }
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    },
+                    enabled = isStreaming,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = CosmicCyanSecondary
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        width = 1.5.dp,
+                        color = CosmicCyanSecondary.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(52.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                CameraSelector.LENS_FACING_FRONT
-                            } else {
-                                CameraSelector.LENS_FACING_BACK
-                            }
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = CosmicCyanSecondary
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(
-                            width = 1.5.dp,
-                            color = CosmicCyanSecondary.copy(alpha = 0.6f)
-                        ),
-                        modifier = Modifier
-                            .weight(0.9f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cameraswitch,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Váltás")
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Cameraswitch,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Váltás")
+                }
 
-                    Button(
-                        onClick = { isStreaming = false },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CosmicError
-                        ),
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.VideocamOff,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                Button(
+                    onClick = { isStreaming = !isStreaming },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isStreaming) CosmicError else CosmicPurplePrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(52.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isStreaming) Icons.Default.VideocamOff else Icons.Default.Videocam,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isStreaming) "Kamera Leállítása" else "Kamera Indítása",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Kamera Leállítása",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Prediction Result Section
+            // Server Prediction Result Section
             AnimatedVisibility(
                 visible = responseText.isNotBlank(),
                 enter = fadeIn() + expandVertically(),
@@ -670,7 +433,8 @@ fun MainScreen() {
                         )
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp)
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -696,42 +460,55 @@ fun MainScreen() {
                                 )
                             }
 
-                            IconButton(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(responseText))
-                                    Toast.makeText(context, "Eredmény másolva!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Másolás",
-                                    tint = CosmicTextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            if (responseText.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(responseText))
+                                        Toast.makeText(context, "Eredmény másolva!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Másolás",
+                                        tint = CosmicTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = CosmicPurpleContainer.copy(alpha = 0.5f),
                             border = androidx.compose.foundation.BorderStroke(
                                 width = 1.dp,
-                                color = CosmicPurplePrimary.copy(alpha = 0.4f)
+                                color = CosmicPurplePrimary.copy(alpha = 0.5f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = responseText,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = CosmicCyanSecondary
-                                ),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(20.dp)
+                            ) {
+                                Text(
+                                    text = "Felismert Betű / Jel:",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CosmicTextSecondary
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = responseText,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 36.sp,
+                                        color = CosmicCyanSecondary
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }

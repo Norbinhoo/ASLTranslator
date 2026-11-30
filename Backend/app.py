@@ -54,6 +54,7 @@ def setup_logging() -> None:
 
 
 def create_app() -> Flask:
+    setup_logging()
     app = Flask(__name__)
     app.config.from_object(Config)
     app.config["MAX_CONTENT_LENGTH"] = Config.MAX_CONTENT_LENGTH
@@ -111,7 +112,6 @@ def create_app() -> Flask:
 
 
 if __name__ == "__main__":
-    setup_logging()
     logger.info("=== Backend indítás ===")
     app = create_app()
     logger.info("Szerver figyel: http://%s:%d", Config.HOST, Config.PORT)
