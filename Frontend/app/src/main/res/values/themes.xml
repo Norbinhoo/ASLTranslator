@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
     <style name="Theme.SoftwareProject" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.App.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0F0C1B</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/cosmic_hand</item>
+        <item name="postSplashScreenTheme">@style/Theme.SoftwareProject</item>
+    </style>
 </resources>
