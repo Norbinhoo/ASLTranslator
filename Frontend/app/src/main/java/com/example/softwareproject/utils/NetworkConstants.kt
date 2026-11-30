@@ -11,8 +11,8 @@ object NetworkConstants {
 
     val BASE_URL: String
         get() = if (isEmulator) {
-            "http://10.0.40.43:5000" // Emulátorhoz (vagy 10.0.2.2)
+            "http://192.168.0.171:5000" // Emulátorhoz (vagy 10.0.2.2)
         } else {
-            "http://10.0.40.230:5000" // Valós telefonhoz a Wi-Fi IP-d (jelenleg 10.0.40.43)
+            "http://192.168.0.171:5000" // Valós telefonhoz a Wi-Fi IP-d (jelenleg 10.0.40.43)
         }
 }

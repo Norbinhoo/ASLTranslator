@@ -41,8 +41,19 @@ object SignRepository {
                 if (!response.isSuccessful) {
                     throw Exception("Szerver hiba [${response.code}]: $responseBody")
                 }
-                val json = JSONObject(responseBody)
-                json.getString("prediction")
+                val json = try { JSONObject(responseBody) } catch (_: Exception) { null }
+                if (json != null) {
+                    when {
+                        json.has("prediction") -> json.getString("prediction")
+                        json.has("letter") -> json.getString("letter")
+                        json.has("class") -> json.getString("class")
+                        json.has("result") -> json.getString("result")
+                        json.has("label") -> json.getString("label")
+                        else -> responseBody
+                    }
+                } else {
+                    responseBody
+                }
             }
         }
     }

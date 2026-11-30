@@ -15,16 +15,19 @@ Make sure Docker Desktop is running before executing Docker commands.
 
 The backend project:
 
-    backend/
+    Backend/
     ├── Dockerfile
     ├── compose.yaml
     ├── requirements.txt
-    └── server.py
+    ├── app.py
+    ├── config.py
+    ├── gesture_model.pkl
+    └── hand_landmarker.task
 
 - `Dockerfile` defines the Python environment and system dependencies.
-- `docker-compose.yml` configures and runs the backend container.
+- `compose.yaml` configures and runs the backend container.
 - `requirements.txt` lists Python dependencies.
-- `server.py` contains the Flask application and the `/predict` endpoint.
+- `app.py` creates the Flask application and registers the `/predict` endpoint.
 
 ## Starting the Backend
 
@@ -44,7 +47,8 @@ Build and start in detached mode:
 
     docker compose ps
 
-The application listens on port 5000: http://localhost:5000
+The application listens on port 5000. Check that it is ready at
+http://localhost:5000/api/health.
 
 Note: The root URL (`/`) may return `404 Not Found` because the application does not define a homepage. This does not necessarily indicate a problem.
 
@@ -81,10 +85,13 @@ The backend provides the following endpoint:
 | Property | Value |
 |---|---|
 | Method | `POST` |
-| Endpoint | `/predict` |
+| Endpoint | `/api/predict` (also available at `/predict`) |
 | Content type | `multipart/form-data` |
 | Image field | `image` |
 | Port | `5000` |
+
+The `GET /api/health` endpoint returns `{"status":"ok"}` when the application
+has started successfully.
 
 The endpoint accepts an image, processes it using OpenCV, and uses MediaPipe to detect hands.
 
@@ -136,4 +143,4 @@ Use the `--no-cache` option when you suspect a dependency or system-library chan
 To run the backend without Docker, open a terminal in the project root and execute:
 
     cd SoftwareProject/Backend
-    python server.py
+    python app.py
