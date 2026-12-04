@@ -31,8 +31,10 @@ class HandLandmarkerService:
         self.config = config
         self.detector = None
         self.classifier_model = None
+        self.sequence_length = 1
         self._lock = threading.Lock()
         self._history = {}   # kliens -> utolsó predikciók (simításhoz)
+        self._frame_history = {}  # kliens -> utolsó kézjellemzők (mozdulatablakhoz)
 
     def init_detector(self):
         model_path = getattr(self.config, "MODEL_PATH", "gesture_model.pkl")
@@ -53,11 +55,13 @@ class HandLandmarkerService:
             raise FileNotFoundError(f"A modell fájl nem található: {model_path}")
         self.classifier_model = joblib.load(model_path)
         n = getattr(self.classifier_model, "n_features_in_", None)
-        if n is not None and n != 63:
-            raise ValueError(f"A modell {n} jellemzőt vár, de 63 kellene. "
-                             "Tanítsd újra a tools/train_classifier.py-val!")
+        if n is not None:
+            if n < 63 or n % 63 != 0:
+                raise ValueError(f"A modell {n} jellemzőt vár; 63 jellemző/képkocka szükséges.")
+            self.sequence_length = n // 63
         logger.info("Gesture ML modell betöltve. Szavak: %s",
                     list(getattr(self.classifier_model, "classes_", [])))
+        logger.info("Modellablak: %d képkocka", self.sequence_length)
 
     # ------------------------------------------------------------------ #
     def _smooth(self, client_id, label, conf):
@@ -89,6 +93,11 @@ class HandLandmarkerService:
         if img is None:
             raise ValidationError("Nem sikerült dekódolni a képet. Hibás vagy sérült fájl.")
 
+        h, w = img.shape[:2]
+        if max(h, w) > 960:
+            scale = 960.0 / max(h, w)
+            img = cv2.resize(img, (int(w * scale), int(h * scale)))
+
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         with self._lock:
@@ -96,13 +105,33 @@ class HandLandmarkerService:
 
             if not result.hand_landmarks:
                 self._history.pop(client_id, None)
+                self._frame_history.pop(client_id, None)
                 return {"prediction": "Nem található kéz", "confidence": 0.0, "stable": False}
 
             side = result.handedness[0][0].category_name
             row = landmarks_to_row(result.hand_landmarks[0], side)
+            model_row = row
+
+            if self.sequence_length > 1:
+                now = time.time()
+                frames = self._frame_history.setdefault(
+                    client_id, deque(maxlen=self.sequence_length)
+                )
+                reset_s = getattr(self.config, "SMOOTH_RESET_SECONDS", 1.5)
+                if frames and now - frames[-1][1] > reset_s:
+                    frames.clear()
+                    self._history.pop(client_id, None)
+                frames.append((row, now))
+                if len(frames) < self.sequence_length:
+                    return {
+                        "prediction": "Mozdulat gyűjtése...",
+                        "confidence": 0.0,
+                        "stable": False,
+                    }
+                model_row = [value for frame, _ in frames for value in frame]
 
             try:
-                probs = self.classifier_model.predict_proba([row])[0]
+                probs = self.classifier_model.predict_proba([model_row])[0]
                 i = int(np.argmax(probs))
                 label, conf = str(self.classifier_model.classes_[i]), float(probs[i])
             except Exception as e:

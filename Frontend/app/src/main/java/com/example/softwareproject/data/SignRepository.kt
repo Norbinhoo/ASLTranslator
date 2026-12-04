@@ -22,7 +22,22 @@ object SignRepository {
     suspend fun sendFrame(bitmap: Bitmap): String {
         return withContext(Dispatchers.IO) {
             val output = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
+            val scale = minOf(1.0, 960.0 / maxOf(bitmap.width, bitmap.height))
+            val uploadBitmap = if (scale < 1.0) {
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                bitmap
+            }
+            try {
+                uploadBitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
+            } finally {
+                if (uploadBitmap !== bitmap) uploadBitmap.recycle()
+            }
             val imageBytes = output.toByteArray()
 
             val body = imageBytes.toRequestBody("image/jpeg".toMediaType())

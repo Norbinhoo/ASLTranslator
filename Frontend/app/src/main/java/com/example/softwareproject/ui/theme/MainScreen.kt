@@ -1,6 +1,7 @@
 package com.example.softwareproject.ui.theme
 
 import android.widget.Toast
+import android.os.SystemClock
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -38,7 +39,6 @@ import androidx.core.content.ContextCompat
 import com.example.softwareproject.R
 import com.example.softwareproject.data.SignRepository
 import kotlinx.coroutines.*
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +57,7 @@ fun MainScreen() {
     // Live Streaming Loop
     LaunchedEffect(isStreaming, isCameraBound) {
         while (isStreaming && isCameraBound) {
+            val frameStartedAt = SystemClock.elapsedRealtime()
             val capture = imageCapture
             if (capture != null) {
                 val deferredBitmap = CompletableDeferred<android.graphics.Bitmap?>()
@@ -89,7 +90,8 @@ fun MainScreen() {
                     }
                 }
             }
-            delay(1000.milliseconds)
+            val remainingDelay = 200L - (SystemClock.elapsedRealtime() - frameStartedAt)
+            if (remainingDelay > 0) delay(remainingDelay)
         }
     }
 
