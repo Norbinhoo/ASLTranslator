@@ -12,12 +12,10 @@ logger = logging.getLogger(__name__)
 
 sign_bp = Blueprint("sign", __name__)
 
-# Injektált szolgáltatás-példány (az app.py-ban inicializálva)
 _service: HandLandmarkerService | None = None
 
 
 def init_sign_routes(service: HandLandmarkerService) -> None:
-    """Az app indításakor átadja az inicializált service példányt."""
     global _service
     _service = service
     logger.debug("sign_routes inicializálva.")
@@ -29,9 +27,6 @@ def _allowed_extension(filename: str, allowed: set[str]) -> bool:
     return filename.rsplit(".", 1)[1].lower() in allowed
 
 
-# ---------------------------------------------------------------------- #
-# POST /api/predict  (és legacy: /predict)
-# ---------------------------------------------------------------------- #
 @sign_bp.route("/api/predict", methods=["POST"])
 @sign_bp.route("/predict", methods=["POST"])
 def predict_sign():
@@ -49,9 +44,11 @@ def predict_sign():
     if not _allowed_extension(file.filename, _service.config.ALLOWED_EXTENSIONS):
         return jsonify({"status": "error", "message": "Nem támogatott fájltípus."}), 400
 
+    # Simításhoz: opcionális 'session' mező, különben a kliens IP-címe
+    client_id = request.form.get("session") or request.remote_addr or "default"
+
     try:
-        image_bytes = file.read()
-        result = _service.process_image_bytes(image_bytes)
+        result = _service.process_image_bytes(file.read(), client_id=client_id)
     except ValidationError as exc:
         logger.warning("Érvénytelen kérés: %s", exc)
         return jsonify({"status": "error", "message": str(exc)}), 400
@@ -62,9 +59,6 @@ def predict_sign():
     return jsonify({"status": "success", **result}), 200
 
 
-# ---------------------------------------------------------------------- #
-# GET /api/health
-# ---------------------------------------------------------------------- #
 @sign_bp.route("/api/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200

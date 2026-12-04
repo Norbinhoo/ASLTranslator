@@ -26,6 +26,3 @@ logs/
 
 uploads/
 tmp/
-
-# --- Python Model (.pkl) ---
-*.pkl
