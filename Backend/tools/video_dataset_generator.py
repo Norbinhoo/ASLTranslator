@@ -28,9 +28,9 @@ MODEL_PATH = next((p for p in (os.path.join(_HERE, "hand_landmarker.task"),
                   os.path.join(_HERE, "hand_landmarker.task"))
 
 
-# A trainclassifier.py és a model_service.py is 8 képkockás ablakot használ.
+# A tanítás és az Android kliens is 5 képkocka/másodperc ütemre van hangolva.
 SEQUENCE_LENGTH = 8
-DEFAULT_SAMPLE_FPS = 30.0
+DEFAULT_SAMPLE_FPS = 5.0
 
 # FIGYELEM: ez a függvény PONTOSAN egyezzen a szerver services/hand_features.py-ával!
 def landmarks_to_row(landmarks, handedness_name: str = "Right"):
@@ -139,7 +139,8 @@ def main():
     ap.add_argument("--max", type=int, default=0, help="legfeljebb ennyi videó szavanként (0 = mind)")
     ap.add_argument("--sample-fps", type=float, default=DEFAULT_SAMPLE_FPS,
                     help="a videóból másodpercenként ennyi képkockát mintázunk")
-    ap.add_argument("--trim", type=float, default=0.15, help="a jelelés elejéből/végéből levágott arány")
+    ap.add_argument("--trim", type=float, default=0.0,
+                    help="a jelelés elejéből/végéből levágott arány (alapértelmezés: nincs vágás)")
     ap.add_argument("--out", default="dataset.csv")
     args = ap.parse_args()
     if args.sample_fps <= 0:
@@ -147,10 +148,16 @@ def main():
 
     jobs = [] if args.folders else list(VIDEOS)
     if args.folders:
+        if not os.path.isdir(args.folders):
+            ap.error(f"A videómappa nem található: {args.folders}")
         for sub in sorted(os.listdir(args.folders)):
             d = os.path.join(args.folders, sub)
             if os.path.isdir(d):
                 jobs += [(p, sub) for p in find_videos(d)]
+
+    if not jobs:
+        print("Nem található feldolgozható videó. Ellenőrizd a --folders útvonalat és a videófájlokat.")
+        return
 
     data, per_label = [], {}
     for path, label in jobs:
@@ -179,7 +186,7 @@ def main():
         print(f"OK: {path} -> {label} ({len(rows)} minta)")
 
     if not data:
-        print("Nem készült adat.")
+        print("Nem készült adat; dataset.csv nem íródott. Ellenőrizd a kézészlelési számlálókat.")
         return
     cols = [
         f"t{t}_{a}{i}"
