@@ -30,7 +30,7 @@ MODEL_PATH = next((p for p in (os.path.join(_HERE, "hand_landmarker.task"),
 
 # A trainclassifier.py és a model_service.py is 8 képkockás ablakot használ.
 SEQUENCE_LENGTH = 8
-DEFAULT_SAMPLE_FPS = 5.0
+DEFAULT_SAMPLE_FPS = 30.0
 
 # FIGYELEM: ez a függvény PONTOSAN egyezzen a szerver services/hand_features.py-ával!
 def landmarks_to_row(landmarks, handedness_name: str = "Right"):
