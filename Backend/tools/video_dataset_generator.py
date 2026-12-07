@@ -71,7 +71,7 @@ def video_sequences(video_path, sample_fps, trim):
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         print(f"  Hiba: nem nyitható meg: {video_path}")
-        return []
+        return [], 0, 0, 0
     fps = cap.get(cv2.CAP_PROP_FPS)
     if not fps or fps <= 0 or math.isnan(fps):
         fps = 30.0
@@ -113,16 +113,17 @@ def video_sequences(video_path, sample_fps, trim):
 
     idx = [k for k, r in enumerate(per_frame) if r is not None]
     if not idx:
-        return []
+        return [], len(per_frame), 0, 0
     active = idx[0], idx[-1]
     n = active[1] - active[0] + 1
     cut = int(n * trim)                            # a kéz felemelése/leengedése nem a jel
     lo, hi = active[0] + cut, active[1] - cut
     rows = [per_frame[k] for k in range(lo, hi + 1) if per_frame[k] is not None]
-    return [
+    sequences = [
         [value for row in rows[start:start + SEQUENCE_LENGTH] for value in row]
         for start in range(len(rows) - SEQUENCE_LENGTH + 1)
     ]
+    return sequences, len(per_frame), len(idx), len(rows)
 
 
 def find_videos(folder):
@@ -158,9 +159,19 @@ def main():
         if not os.path.exists(path):
             print(f"Kihagyva (nincs fájl): {path}")
             continue
-        rows = video_sequences(path, args.sample_fps, args.trim)
+        rows, sampled_frames, detected_frames, retained_frames = video_sequences(
+            path, args.sample_fps, args.trim
+        )
         if not rows:
-            print(f"Kihagyva (nincs elég képkocka 8 képkockás sorozathoz): {path}")
+            if detected_frames == 0:
+                reason = "a mintavételezett képkockákon nem talált kezet"
+            else:
+                reason = (
+                    f"{detected_frames}/{sampled_frames} mintaképkockán talált kezet, "
+                    f"a vágás után {retained_frames} maradt; legalább "
+                    f"{SEQUENCE_LENGTH} kell"
+                )
+            print(f"Kihagyva ({reason}): {path}")
             continue
         for r in rows:
             data.append(r + [label, path])
