@@ -6,7 +6,6 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Response, UploadFile, File
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 from Backend.lib.signwriting_translation.bin import (
