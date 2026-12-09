@@ -1,4 +1,5 @@
 Backend/lib/sign_language_datasets/
+Backend/data/
 
 __pycache__/
 *.py[cod]

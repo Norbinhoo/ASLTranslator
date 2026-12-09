@@ -27,7 +27,9 @@ The backend project:
 - `Dockerfile` defines the Python environment and system dependencies.
 - `compose.yaml` configures and runs the backend container.
 - `requirements.txt` lists Python dependencies.
-- `app.py` creates the Flask application and registers the `/predict` endpoint.
+- `app.py` creates the Flask application and registers the recognition API.
+
+The live recognizer does not use the optional `Backend/lib` downloads.
 
 ## Starting the Backend
 
@@ -93,7 +95,10 @@ The backend provides the following endpoint:
 The `GET /api/health` endpoint returns `{"status":"ok"}` when the application
 has started successfully.
 
-The endpoint accepts an image, processes it using OpenCV, and uses MediaPipe to detect hands.
+The endpoint accepts an image, processes it using OpenCV, detects hands with
+MediaPipe, and returns the model prediction. It does not save camera frames or
+recognition history. The Android app sends a session ID with each frame so the
+backend can keep that client's temporal recognition state separate.
 
 ### Test with PowerShell
 
@@ -101,27 +106,34 @@ Use an image containing a clearly visible hand. Replace the example path with th
 
     curl.exe -i -X POST `
       -F "image=@C:\path\to\hand.jpg" `
+      -F "session=manual-test" `
       http://localhost:5000/predict
 
 ### Expected Response
 
-When a hand is detected:
+When a stable hand sign is recognized:
 
     {
       "status": "success",
-      "prediction": "1 kéz érzékelve a szerveren!",
-      "hand_detected": true
+      "prediction": "No",
+      "stable": true,
+      "confidence": 0.9
     }
+
+While a prediction is being stabilized, `status` is `pending`.
 
 When no hand is detected:
 
     {
       "status": "success",
-      "prediction": "Nem látszódik kéz",
-      "hand_detected": false
+      "prediction": "Nem található kéz",
+      "stable": false,
+      "confidence": 0.0
     }
 
-The number of detected hands may vary depending on the image.
+Only the labels present in `gesture_model.pkl` can be recognized. The checked-in
+model uses one frame; recognizing moving signs requires training and supplying
+a compatible multi-frame model.
 
 If the image is missing or invalid, the endpoint returns an HTTP 400 response.
 
