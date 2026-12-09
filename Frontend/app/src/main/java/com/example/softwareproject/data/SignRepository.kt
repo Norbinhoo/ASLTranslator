@@ -9,17 +9,25 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+data class RecognitionResponse(
+    val prediction: String,
+    val confidence: Double,
+    val stable: Boolean,
+)
 
 object SignRepository {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun sendFrame(bitmap: Bitmap): String {
+    suspend fun sendFrame(bitmap: Bitmap, sessionId: String): RecognitionResponse {
         return withContext(Dispatchers.IO) {
             val output = ByteArrayOutputStream()
             val scale = minOf(1.0, 960.0 / maxOf(bitmap.width, bitmap.height))
@@ -44,6 +52,7 @@ object SignRepository {
             val multipart = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("image", "frame.jpg", body)
+                .addFormDataPart("session", sessionId)
                 .build()
 
             val request = Request.Builder()
@@ -53,22 +62,22 @@ object SignRepository {
 
             client.newCall(request).execute().use { response ->
                 val responseBody = response.body?.string().orEmpty()
+                val json = try {
+                    JSONObject(responseBody)
+                } catch (exception: JSONException) {
+                    throw IOException("A szerver érvénytelen választ küldött.", exception)
+                }
                 if (!response.isSuccessful) {
-                    throw Exception("Szerver hiba [${response.code}]: $responseBody")
+                    throw IOException(
+                        "Szerver hiba [${response.code}]: " +
+                                json.optString("message", responseBody)
+                    )
                 }
-                val json = try { JSONObject(responseBody) } catch (_: Exception) { null }
-                if (json != null) {
-                    when {
-                        json.has("prediction") -> json.getString("prediction")
-                        json.has("letter") -> json.getString("letter")
-                        json.has("class") -> json.getString("class")
-                        json.has("result") -> json.getString("result")
-                        json.has("label") -> json.getString("label")
-                        else -> responseBody
-                    }
-                } else {
-                    responseBody
-                }
+                RecognitionResponse(
+                    prediction = json.optString("prediction", ""),
+                    confidence = json.optDouble("confidence", 0.0),
+                    stable = json.optBoolean("stable", false),
+                )
             }
         }
     }

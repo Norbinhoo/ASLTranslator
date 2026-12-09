@@ -1,10 +1,8 @@
 package com.example.softwareproject
 
-import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,15 +16,9 @@ import com.example.softwareproject.ui.theme.MainScreen
 import com.example.softwareproject.ui.theme.SoftwareProjectTheme
 
 class MainActivity : ComponentActivity() {
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-
-        requestPermissionLauncher.launch(Manifest.permission.CAMERA)
 
         setContent {
             SoftwareProjectTheme {

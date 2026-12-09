@@ -1,7 +1,13 @@
 package com.example.softwareproject.ui.theme
 
-import android.widget.Toast
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.Surface
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -37,61 +43,51 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.softwareproject.R
+import com.example.softwareproject.data.RecognitionResponse
 import com.example.softwareproject.data.SignRepository
 import kotlinx.coroutines.*
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
-    var responseText by remember { mutableStateOf("") }
-    var errorText by remember { mutableStateOf("") }
-    var isStreaming by remember { mutableStateOf(true) }
-    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-    var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
-    var isCameraBound by remember { mutableStateOf(false) }
-
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val clipboardManager = LocalClipboardManager.current
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    val coroutineScope = rememberCoroutineScope()
 
-    // Live Streaming Loop
-    LaunchedEffect(isStreaming, isCameraBound) {
-        while (isStreaming && isCameraBound) {
-            val frameStartedAt = SystemClock.elapsedRealtime()
-            val capture = imageCapture
-            if (capture != null) {
-                val deferredBitmap = CompletableDeferred<android.graphics.Bitmap?>()
+    var latestResponse by remember { mutableStateOf<RecognitionResponse?>(null) }
+    var errorText by remember { mutableStateOf("") }
+    var isStreaming by remember { mutableStateOf(false) }
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
-                capture.takePicture(
-                    ContextCompat.getMainExecutor(context),
-                    object : ImageCapture.OnImageCapturedCallback() {
-                        override fun onCaptureSuccess(image: ImageProxy) {
-                            val bmp = image.toBitmap()
-                            image.close()
-                            deferredBitmap.complete(bmp)
-                        }
+    val sessionId = remember { UUID.randomUUID().toString() }
+    val responseText = latestResponse?.prediction.orEmpty()
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+        isStreaming = granted
+        errorText = if (granted) "" else "A kamera használatához engedélyezd a kamera-hozzáférést."
+    }
 
-                        override fun onError(exception: ImageCaptureException) {
-                            errorText = "Képfelvevési hiba: ${exception.message}"
-                            deferredBitmap.complete(null)
-                        }
-                    }
-                )
-
-                val bitmap = deferredBitmap.await()
-
-                if (bitmap != null) {
-                    try {
-                        val result = SignRepository.sendFrame(bitmap)
-                        responseText = result
-                        errorText = ""
-                    } catch (e: Exception) {
-                        errorText = "Hiba: ${e.localizedMessage}"
-                    }
-                }
-            }
-            val remainingDelay = 200L - (SystemClock.elapsedRealtime() - frameStartedAt)
-            if (remainingDelay > 0) delay(remainingDelay)
+    LaunchedEffect(Unit) {
+        if (hasCameraPermission) {
+            isStreaming = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -221,36 +217,133 @@ fun MainScreen() {
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isStreaming) {
+                    if (isStreaming && hasCameraPermission) {
                         // Live Camera View with camera switching support
                         key(lensFacing) {
+                            val bindingActive = remember { AtomicBoolean(true) }
+                            val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
+                            val frameRequestInProgress = remember { AtomicBoolean(false) }
+                            val lastFrameSubmittedAt = remember { AtomicLong(0L) }
+                            val imageAnalysisReference = remember {
+                                AtomicReference<ImageAnalysis?>(null)
+                            }
+                            DisposableEffect(bindingActive) {
+                                onDispose {
+                                    bindingActive.set(false)
+                                    imageAnalysisReference.getAndSet(null)?.clearAnalyzer()
+                                    boundCameraProvider?.unbindAll()
+                                    boundCameraProvider = null
+                                    analyzerExecutor.shutdown()
+                                }
+                            }
                             AndroidView(
                                 factory = { ctx ->
                                     val previewView = PreviewView(ctx)
                                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                                     cameraProviderFuture.addListener({
-                                        val cameraProvider = cameraProviderFuture.get()
-                                        val preview = Preview.Builder().build().also {
-                                            it.setSurfaceProvider(previewView.surfaceProvider)
-                                        }
-                                        imageCapture = ImageCapture.Builder().build()
-
-                                        val cameraSelector = CameraSelector.Builder()
-                                            .requireLensFacing(lensFacing)
-                                            .build()
-
+                                        if (!bindingActive.get()) return@addListener
+                                        var provider: ProcessCameraProvider? = null
                                         try {
-                                            cameraProvider.unbindAll()
-                                            cameraProvider.bindToLifecycle(
-                                                lifecycleOwner, cameraSelector, preview, imageCapture
+                                            provider = cameraProviderFuture.get()
+                                            boundCameraProvider = provider
+                                            val preview = Preview.Builder().build().also {
+                                                it.setSurfaceProvider(previewView.surfaceProvider)
+                                            }
+                                            val imageAnalysis = ImageAnalysis.Builder()
+                                                .setTargetRotation(
+                                                    previewView.display?.rotation ?: Surface.ROTATION_0
+                                                )
+                                                .setBackpressureStrategy(
+                                                    ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+                                                )
+                                                .build()
+                                            imageAnalysisReference.set(imageAnalysis)
+                                            imageAnalysis.setAnalyzer(analyzerExecutor) { image ->
+                                                if (
+                                                    !bindingActive.get() ||
+                                                    !frameRequestInProgress.compareAndSet(false, true)
+                                                ) {
+                                                    image.close()
+                                                    return@setAnalyzer
+                                                }
+
+                                                val now = SystemClock.elapsedRealtime()
+                                                if (now - lastFrameSubmittedAt.get() < 200L) {
+                                                    frameRequestInProgress.set(false)
+                                                    image.close()
+                                                    return@setAnalyzer
+                                                }
+                                                lastFrameSubmittedAt.set(now)
+
+                                                val bitmap = try {
+                                                    image.toUprightBitmap()
+                                                } catch (exception: Exception) {
+                                                    coroutineScope.launch {
+                                                        if (bindingActive.get()) {
+                                                            errorText = "Képkocka-feldolgozási hiba: " +
+                                                                (exception.localizedMessage
+                                                                    ?: "Ismeretlen hiba")
+                                                        }
+                                                    }
+                                                    null
+                                                } finally {
+                                                    image.close()
+                                                }
+
+                                                if (bitmap == null) {
+                                                    frameRequestInProgress.set(false)
+                                                    return@setAnalyzer
+                                                }
+
+                                                coroutineScope.launch {
+                                                    try {
+                                                        val result = SignRepository.sendFrame(
+                                                            bitmap,
+                                                            sessionId
+                                                        )
+                                                        if (bindingActive.get()) {
+                                                            if (
+                                                                result.prediction != "Mozdulat gyűjtése..."
+                                                            ) {
+                                                                latestResponse = result
+                                                            }
+                                                            errorText = ""
+                                                        }
+                                                    } catch (exception: CancellationException) {
+                                                        throw exception
+                                                    } catch (exception: Exception) {
+                                                        if (bindingActive.get()) {
+                                                            errorText = "Hiba: " +
+                                                                (exception.localizedMessage
+                                                                    ?: "Ismeretlen hálózati hiba")
+                                                        }
+                                                    }
+
+                                                }.invokeOnCompletion {
+                                                    bitmap.recycle()
+                                                    frameRequestInProgress.set(false)
+                                                }
+                                            }
+
+                                            val cameraSelector = CameraSelector.Builder()
+                                                .requireLensFacing(lensFacing)
+                                                .build()
+                                            provider.unbindAll()
+                                            provider.bindToLifecycle(
+                                                lifecycleOwner,
+                                                cameraSelector,
+                                                preview,
+                                                imageAnalysis
                                             )
-                                            isCameraBound = true
+                                            errorText = ""
                                         } catch (exc: Exception) {
-                                            isCameraBound = false
+                                            imageAnalysisReference.getAndSet(null)?.clearAnalyzer()
+                                            provider?.unbindAll()
+                                            boundCameraProvider = null
                                             errorText = "Kamera hiba: ${exc.localizedMessage}"
                                         }
-                                    }, ContextCompat.getMainExecutor(ctx))
+                                    }, mainExecutor)
 
                                     previewView
                                 },
@@ -328,7 +421,11 @@ fun MainScreen() {
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Kamera szüneteltetve",
+                                text = if (hasCameraPermission) {
+                                    "Kamera szüneteltetve"
+                                } else {
+                                    "Kameraengedély szükséges"
+                                },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold
                                 ),
@@ -336,13 +433,18 @@ fun MainScreen() {
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Koppints az alábbi gombra a folytatáshoz",
+                                text = if (hasCameraPermission) {
+                                    "Koppints az alábbi gombra a folytatáshoz"
+                                } else {
+                                    "Engedélyezd a kamera használatát a folytatáshoz"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CosmicTextSecondary
                             )
                         }
                     }
                 }
+
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -383,7 +485,13 @@ fun MainScreen() {
                 }
 
                 Button(
-                    onClick = { isStreaming = !isStreaming },
+                    onClick = {
+                        if (hasCameraPermission) {
+                            isStreaming = !isStreaming
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isStreaming) CosmicError else CosmicPurplePrimary
@@ -496,7 +604,11 @@ fun MainScreen() {
                                 modifier = Modifier.padding(20.dp)
                             ) {
                                 Text(
-                                    text = "Felismert Betű / Jel:",
+                                    text = when {
+                                        latestResponse?.prediction == "Nem található kéz" -> "Állapot:"
+                                        latestResponse?.stable == true -> "Felismert jel:"
+                                        else -> "Előzetes felismerés:"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = CosmicTextSecondary
                                 )
@@ -510,6 +622,16 @@ fun MainScreen() {
                                     ),
                                     textAlign = TextAlign.Center
                                 )
+                                latestResponse?.takeIf {
+                                    it.prediction != "Nem található kéz"
+                                }?.let { result ->
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "Bizonyosság: ${(result.confidence * 100).toInt()}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CosmicTextSecondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -556,6 +678,7 @@ fun MainScreen() {
                     }
                 }
             }
+
         }
     }
 }
