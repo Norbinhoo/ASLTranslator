@@ -1,11 +1,3 @@
-"""dataset.csv -> gesture_model.pkl (a régi trainclassifier.py javított változata).
-
-Javítás: a teszt-halmazba MÁS VIDEÓK kerülnek, mint a tanítóba. A régi változatban
-ugyanazon videó képkockái a tanítóban és a tesztben is benne voltak, ezért a pontosság
-hamisan szépnek látszott.
-
-Használat (a Backend mappából):  python tools/trainclassifier.py
-"""
 import argparse
 import os
 
@@ -14,9 +6,6 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import StratifiedGroupKFold
-
-SEQUENCE_LENGTH = 8
-FEATURES_PER_FRAME = 63
 
 
 def main():
@@ -32,15 +21,7 @@ def main():
     df = pd.read_csv(args.csv)
     y, groups = df["label"], df["video"]
     X = df.drop(columns=["label", "video"])
-    expected_features = SEQUENCE_LENGTH * FEATURES_PER_FRAME
-    if X.shape[1] != expected_features:
-        raise ValueError(
-            f"A CSV {X.shape[1]} jellemzőt tartalmaz, de {expected_features} kell "
-            f"({SEQUENCE_LENGTH} képkocka x {FEATURES_PER_FRAME} jellemző). "
-            "Készíts új CSV-t a video_dataset_generator.py-val."
-        )
-
-    print(f"{len(df)} mozdulatablak, {y.nunique()} szó, {groups.nunique()} videó")
+    print(f"{len(df)} minta, {y.nunique()} szó, {groups.nunique()} videó")
     print(df.groupby("label")["video"].nunique().to_string(), "\n")
 
     splitter = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
