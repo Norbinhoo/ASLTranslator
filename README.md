@@ -131,9 +131,10 @@ When no hand is detected:
       "confidence": 0.0
     }
 
-Only the labels present in `gesture_model.pkl` can be recognized. The checked-in
-model uses one frame; recognizing moving signs requires training and supplying
-a compatible multi-frame model.
+Only the labels present in `gesture_model.pkl` can be recognized. The backend
+derives the required number of frames from the model (63 features per frame).
+The included training script creates eight-frame models; the backend collects
+the required frame window before predicting with a multi-frame model.
 
 If the image is missing or invalid, the endpoint returns an HTTP 400 response.
 
