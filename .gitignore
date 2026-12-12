@@ -1,5 +1,6 @@
 Backend/lib/sign_language_datasets/
 Backend/data/
+Backend/gesture_model.pkl
 
 __pycache__/
 *.py[cod]
