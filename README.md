@@ -1,3 +1,7 @@
+# ASLTranslator
+
+Real-time American Sign Language (ASL) word recognition for Android. The app captures live camera frames, sends them to a Python backend, and displays the recognized sign and its confidence as text.
+
 # Docker Setup and Usage
 
 This document explains how to build, run, test, and stop the backend application using Docker Compose.
@@ -21,7 +25,7 @@ The backend project:
     ├── requirements.txt
     ├── app.py
     ├── config.py
-    ├── gesture_model.pkl
+    ├── gesture_model.pkl      (download separately, see below)
     └── hand_landmarker.task
 
 - `Dockerfile` defines the Python environment and system dependencies.
@@ -31,11 +35,21 @@ The backend project:
 
 The live recognizer does not use the optional `Backend/lib` downloads.
 
+## Downloading the Model
+
+The trained model (`gesture_model.pkl`, about [XXX] MB) is too large for the repository, so it must be downloaded separately before starting the backend.
+
+1. Download the file from Google Drive: https://drive.google.com/file/d/1UURFg6YAf3sVxkiunniArlYPjJyB59B0/view?usp=sharing
+2. Place it in the `Backend/` folder, so that the path is `Backend/gesture_model.pkl`.
+3. Continue with the steps below.
+
+The `hand_landmarker.task` file is included in the repository.
+
 ## Starting the Backend
 
 Open PowerShell and navigate to the backend directory:
 
-    cd SoftwareProject/Backend
+    cd ASLTranslator/Backend
 
 Build the Docker image and start the backend:
 
@@ -155,5 +169,5 @@ Use the `--no-cache` option when you suspect a dependency or system-library chan
 
 To run the backend without Docker, open a terminal in the project root and execute:
 
-    cd SoftwareProject/Backend
+    cd ASLTranslator/Backend
     python app.py
